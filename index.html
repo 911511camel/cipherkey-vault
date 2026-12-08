@@ -1,0 +1,1438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CipherKey Vault // Zero-Trust API Key Manager</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['"Fira Code"', 'monospace'],
+          },
+          colors: {
+            vault: {
+              950: '#07090e',
+              900: '#0c1017',
+              850: '#111722',
+              800: '#161f2e',
+              700: '#233047',
+              border: '#1f2c42',
+              accent: '#00f2fe',
+              emerald: '#10b981',
+              warning: '#f59e0b',
+              danger: '#f43f5e'
+            }
+          },
+          boxShadow: {
+            glow: '0 0 25px -5px rgba(0, 242, 254, 0.25)',
+            'glow-emerald': '0 0 25px -5px rgba(16, 185, 129, 0.25)',
+            'glow-danger': '0 0 25px -5px rgba(244, 63, 94, 0.25)',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0c1017;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1f2c42;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334668;
+    }
+    .grid-bg {
+      background-size: 32px 32px;
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    }
+    .glass-panel {
+      background: rgba(17, 23, 34, 0.85);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    @keyframes pulse-subtle {
+      0%, 100% { opacity: 0.8; }
+      50% { opacity: 0.3; }
+    }
+    .pulse-dot {
+      animation: pulse-subtle 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="bg-vault-950 text-slate-200 font-sans min-h-screen grid-bg selection:bg-cyan-500 selection:text-black relative flex flex-col justify-between">
+
+  <!-- Notification Toast Container -->
+  <div id="toastContainer" class="fixed top-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none max-w-sm w-full"></div>
+
+  <!-- Main Top Bar -->
+  <header class="border-b border-vault-border glass-panel sticky top-0 z-40 transition-all duration-300">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <!-- Logo & Security Badge -->
+      <div class="flex items-center space-x-3">
+        <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center shadow-glow border border-cyan-400/30">
+          <i data-lucide="shield-check" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="font-bold tracking-tight text-white text-lg">CipherKey<span class="text-cyan-400">Vault</span></span>
+            <span class="hidden sm:inline-flex text-[10px] font-mono tracking-widest uppercase bg-cyan-950/80 text-cyan-400 border border-cyan-800/60 px-2 py-0.5 rounded-full">
+              AES-256-GCM
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 hidden sm:block">Client-Side Zero-Knowledge API Enclave</p>
+        </div>
+      </div>
+
+      <!-- Header Action Controls -->
+      <div class="flex items-center space-x-3">
+        <!-- Inactivity Counter (Unlocked Only) -->
+        <div id="lockCountdownBadge" class="hidden items-center space-x-1.5 text-xs font-mono text-slate-400 bg-vault-900 border border-vault-border px-3 py-1.5 rounded-lg">
+          <i data-lucide="timer" class="w-3.5 h-3.5 text-cyan-400"></i>
+          <span>Auto-lock: <span id="autoLockTimer" class="text-cyan-400 font-semibold">10:00</span></span>
+        </div>
+
+        <!-- Lock Button -->
+        <button id="lockVaultBtn" class="hidden items-center space-x-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-red-950/40 text-red-400 border border-red-900/60 hover:bg-red-900/50 hover:text-red-300 transition-colors">
+          <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+          <span>Lock Vault</span>
+        </button>
+
+        <!-- Backup Data Trigger -->
+        <div class="relative inline-block text-left" id="headerDropdownWrapper">
+          <button id="headerSettingsBtn" class="p-2 rounded-lg bg-vault-900 border border-vault-border text-slate-300 hover:text-white hover:border-slate-600 transition" title="Vault Settings & Backup">
+            <i data-lucide="sliders" class="w-4 h-4"></i>
+          </button>
+          <div id="headerSettingsMenu" class="hidden absolute right-0 mt-2 w-56 rounded-xl glass-panel shadow-2xl p-1.5 z-50 border border-vault-border text-sm">
+            <button id="exportBackupBtn" class="w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-slate-300 hover:bg-vault-800 hover:text-white transition">
+              <i data-lucide="download" class="w-4 h-4 text-cyan-400"></i>
+              <span>Export Encrypted Vault</span>
+            </button>
+            <button id="importBackupBtn" class="w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-slate-300 hover:bg-vault-800 hover:text-white transition">
+              <i data-lucide="upload" class="w-4 h-4 text-emerald-400"></i>
+              <span>Import Vault File</span>
+            </button>
+            <input type="file" id="backupFileInput" accept=".json" class="hidden" />
+            <div class="h-px bg-vault-border my-1"></div>
+            <button id="wipeVaultBtn" class="w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-red-400 hover:bg-red-950/40 hover:text-red-300 transition">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+              <span>Purge Local Vault</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1">
+    
+    <!-- STATE 1: INITIALIZE / UNLOCK SCREEN (LOCKED) -->
+    <div id="authScreen" class="max-w-md mx-auto my-12 transition-all">
+      <div class="glass-panel p-8 rounded-2xl shadow-2xl border border-vault-border relative overflow-hidden">
+        <!-- Top aesthetic line -->
+        <div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500"></div>
+
+        <div class="text-center mb-6">
+          <div class="inline-flex p-3 rounded-2xl bg-cyan-950/60 border border-cyan-800/50 mb-3 text-cyan-400 shadow-glow">
+            <i data-lucide="key-round" class="w-8 h-8"></i>
+          </div>
+          <h2 id="authTitle" class="text-2xl font-bold text-white tracking-tight">Access Your Vault</h2>
+          <p id="authSubtitle" class="text-sm text-slate-400 mt-1.5">
+            Keys are decrypted exclusively in memory via Web Crypto PBKDF2 (100,000 rounds) + AES-GCM 256.
+          </p>
+        </div>
+
+        <form id="authForm" class="space-y-4">
+          <div>
+            <label for="masterPassword" class="block text-xs font-mono font-medium text-slate-300 mb-1.5 uppercase tracking-wider">Master Password</label>
+            <div class="relative">
+              <input type="password" id="masterPassword" required autocomplete="current-password" placeholder="Enter master passphrase"
+                     class="w-full bg-vault-950/90 border border-vault-border rounded-xl px-4 py-3 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent font-mono pr-10 transition">
+              <button type="button" id="toggleMasterPassVisibility" class="absolute right-3 top-3.5 text-slate-500 hover:text-slate-300 transition">
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <div id="confirmPassGroup" class="hidden">
+            <label for="confirmMasterPassword" class="block text-xs font-mono font-medium text-slate-300 mb-1.5 uppercase tracking-wider">Confirm Master Password</label>
+            <input type="password" id="confirmMasterPassword" autocomplete="new-password" placeholder="Re-enter password to confirm"
+                   class="w-full bg-vault-950/90 border border-vault-border rounded-xl px-4 py-3 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent font-mono transition">
+          </div>
+
+          <!-- Master password strength bar -->
+          <div id="pwdStrengthWrapper" class="space-y-1 hidden">
+            <div class="flex justify-between text-[11px] font-mono text-slate-400">
+              <span>Entropy Score</span>
+              <span id="pwdStrengthLabel" class="text-cyan-400 font-semibold">Low</span>
+            </div>
+            <div class="w-full h-1.5 bg-vault-900 rounded-full overflow-hidden">
+              <div id="pwdStrengthBar" class="h-full bg-rose-500 transition-all duration-300 w-1/4"></div>
+            </div>
+          </div>
+
+          <button type="submit" id="authSubmitBtn" class="w-full mt-2 py-3 px-4 rounded-xl font-medium text-sm text-vault-950 bg-gradient-to-r from-cyan-400 to-blue-400 hover:from-cyan-300 hover:to-blue-300 transition-all shadow-glow font-mono flex items-center justify-center space-x-2">
+            <i data-lucide="unlock" class="w-4 h-4"></i>
+            <span id="authBtnText">Unlock Vault</span>
+          </button>
+        </form>
+
+        <!-- Zero-Trust Guarantee Box -->
+        <div class="mt-6 pt-5 border-t border-vault-border/60 text-xs text-slate-400 flex items-start space-x-2.5">
+          <i data-lucide="shield-alert" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
+          <span>
+            <strong class="text-slate-200">Zero Transmission:</strong> Your unencrypted credentials never touch external networks or telemetry servers. All computations occur within this browser execution context.
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- STATE 2: ACTIVE DASHBOARD (UNLOCKED) -->
+    <div id="vaultDashboard" class="hidden space-y-6">
+      
+      <!-- Top Overview Stats & Action Trigger -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight text-white flex items-center space-x-2">
+            <span>Security Enclave</span>
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-glow-emerald pulse-dot"></span>
+          </h1>
+          <p class="text-sm text-slate-400">Organize, inspect, and rotate developer secret keys and production tokens.</p>
+        </div>
+
+        <div class="flex items-center space-x-3">
+          <button id="openNewKeyModalBtn" class="flex items-center space-x-2 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-medium px-4 py-2.5 rounded-xl shadow-glow text-sm transition font-mono">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Add Secret Key</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Metrics Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div class="glass-panel p-4 rounded-xl border border-vault-border">
+          <div class="text-xs font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
+            <span>Total Keys</span>
+            <i data-lucide="database" class="w-4 h-4 text-cyan-400"></i>
+          </div>
+          <div id="statTotalKeys" class="text-2xl font-mono font-bold text-white mt-1">0</div>
+        </div>
+
+        <div class="glass-panel p-4 rounded-xl border border-vault-border">
+          <div class="text-xs font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
+            <span>Production</span>
+            <i data-lucide="flame" class="w-4 h-4 text-rose-400"></i>
+          </div>
+          <div id="statProdKeys" class="text-2xl font-mono font-bold text-rose-400 mt-1">0</div>
+        </div>
+
+        <div class="glass-panel p-4 rounded-xl border border-vault-border">
+          <div class="text-xs font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
+            <span>Development</span>
+            <i data-lucide="code" class="w-4 h-4 text-emerald-400"></i>
+          </div>
+          <div id="statDevKeys" class="text-2xl font-mono font-bold text-emerald-400 mt-1">0</div>
+        </div>
+
+        <div class="glass-panel p-4 rounded-xl border border-vault-border">
+          <div class="text-xs font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
+            <span>Active Tags</span>
+            <i data-lucide="tag" class="w-4 h-4 text-amber-400"></i>
+          </div>
+          <div id="statTagCount" class="text-2xl font-mono font-bold text-amber-400 mt-1">0</div>
+        </div>
+      </div>
+
+      <!-- Search, Filter & View Controls -->
+      <div class="glass-panel p-4 rounded-xl border border-vault-border flex flex-col md:flex-row gap-4 items-center justify-between">
+        <!-- Search Input -->
+        <div class="relative w-full md:w-80">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+          <input type="text" id="searchInput" placeholder="Search by name, provider, alias, tag..."
+                 class="w-full bg-vault-950/80 border border-vault-border rounded-xl pl-10 pr-4 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+        </div>
+
+        <!-- Filter Dropdown & View Mode Switcher -->
+        <div class="flex items-center space-x-3 w-full md:w-auto justify-between md:justify-end">
+          <div class="flex items-center space-x-2">
+            <span class="text-xs font-mono text-slate-400">Filter:</span>
+            <select id="envFilter" class="bg-vault-950 border border-vault-border text-xs font-mono text-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-cyan-500">
+              <option value="all">All Environments</option>
+              <option value="Production">Production</option>
+              <option value="Staging">Staging</option>
+              <option value="Development">Development</option>
+            </select>
+          </div>
+
+          <!-- View Mode (Cards / Compact Table) -->
+          <div class="flex items-center bg-vault-950 p-1 rounded-lg border border-vault-border">
+            <button id="viewGridBtn" class="p-1.5 rounded text-cyan-400 bg-vault-850" title="Card Grid View">
+              <i data-lucide="layout-grid" class="w-4 h-4"></i>
+            </button>
+            <button id="viewTableBtn" class="p-1.5 rounded text-slate-400 hover:text-slate-200" title="Compact Table View">
+              <i data-lucide="list" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Credentials Display Area -->
+      <div id="keysGridContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Key cards will be injected dynamically -->
+      </div>
+
+      <!-- Compact Table Area (hidden by default) -->
+      <div id="keysTableContainer" class="hidden overflow-x-auto glass-panel rounded-xl border border-vault-border">
+        <table class="w-full text-left text-xs font-sans">
+          <thead class="bg-vault-900 border-b border-vault-border font-mono uppercase text-slate-400">
+            <tr>
+              <th class="py-3 px-4">Service</th>
+              <th class="py-3 px-4">Label</th>
+              <th class="py-3 px-4">Environment</th>
+              <th class="py-3 px-4">Secret Value</th>
+              <th class="py-3 px-4">Tags</th>
+              <th class="py-3 px-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="keysTableBody" class="divide-y divide-vault-border/50 font-mono">
+            <!-- Row items injected -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="hidden text-center py-16 px-4 glass-panel rounded-2xl border border-vault-border border-dashed">
+        <div class="inline-flex p-4 rounded-full bg-vault-900 text-slate-500 mb-4">
+          <i data-lucide="key" class="w-8 h-8"></i>
+        </div>
+        <h3 class="text-base font-semibold text-white">No API Keys Located</h3>
+        <p class="text-xs text-slate-400 max-w-sm mx-auto mt-1 mb-5">
+          Store OpenAI, Anthropic, AWS, Stripe, GitHub, or custom microservice credentials safely.
+        </p>
+        <button id="emptyStateAddBtn" class="inline-flex items-center space-x-2 text-xs font-mono font-medium px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Add First API Key</span>
+        </button>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- MODAL: ADD / EDIT CREDENTIAL -->
+  <div id="keyModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm hidden">
+    <div class="glass-panel w-full max-w-lg rounded-2xl border border-vault-border p-6 shadow-2xl relative overflow-hidden">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between pb-4 border-b border-vault-border">
+        <div class="flex items-center space-x-2.5">
+          <div class="p-2 rounded-lg bg-cyan-950/60 text-cyan-400 border border-cyan-800/40">
+            <i data-lucide="shield" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 id="modalTitle" class="text-base font-bold text-white">Add New API Secret</h3>
+            <p class="text-xs text-slate-400">Encrypted with your PBKDF2 derived vault master</p>
+          </div>
+        </div>
+        <button id="closeModalBtn" class="text-slate-400 hover:text-white p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Form Inputs -->
+      <form id="keyForm" class="space-y-4 pt-4 text-xs font-sans">
+        <input type="hidden" id="keyId">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block font-mono text-slate-300 uppercase tracking-wider mb-1">Provider / Service *</label>
+            <div class="relative">
+              <input type="text" id="serviceInput" list="providerList" required placeholder="e.g. OpenAI, Anthropic..."
+                     class="w-full bg-vault-950 border border-vault-border rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500">
+              <datalist id="providerList">
+                <option value="OpenAI">
+                <option value="Anthropic Claude">
+                <option value="OpenRouter">
+                <option value="Google Gemini">
+                <option value="Cloudflare">
+                <option value="GitHub">
+                <option value="AWS Access Key">
+                <option value="Stripe">
+                <option value="Supabase">
+                <option value="Pinecone">
+                <option value="HuggingFace">
+                <option value="Groq">
+              </datalist>
+            </div>
+          </div>
+
+          <div>
+            <label class="block font-mono text-slate-300 uppercase tracking-wider mb-1">Key Label / Alias *</label>
+            <input type="text" id="aliasInput" required placeholder="e.g. Prod Backend LLM Key"
+                   class="w-full bg-vault-950 border border-vault-border rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500">
+          </div>
+        </div>
+
+        <div>
+          <div class="flex justify-between items-center mb-1">
+            <label class="block font-mono text-slate-300 uppercase tracking-wider">Secret API Key *</label>
+            <button type="button" id="generateRandomKeyBtn" class="text-[10px] font-mono text-cyan-400 hover:underline">
+              Generate Mock/Test Key
+            </button>
+          </div>
+          <div class="relative">
+            <input type="password" id="secretValueInput" required placeholder="Paste your API key (sk-...)"
+                   class="w-full bg-vault-950 border border-vault-border rounded-xl px-3 py-2 text-slate-100 font-mono placeholder-slate-500 pr-10 focus:outline-none focus:ring-1 focus:ring-cyan-500">
+            <button type="button" id="toggleModalSecretEye" class="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block font-mono text-slate-300 uppercase tracking-wider mb-1">Target Environment</label>
+            <select id="environmentInput" class="w-full bg-vault-950 border border-vault-border rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-cyan-500">
+              <option value="Production">Production</option>
+              <option value="Staging">Staging</option>
+              <option value="Development" selected>Development</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block font-mono text-slate-300 uppercase tracking-wider mb-1">Tags (Comma separated)</label>
+            <input type="text" id="tagsInput" placeholder="llm, billing, rag, critical"
+                   class="w-full bg-vault-950 border border-vault-border rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-mono text-slate-300 uppercase tracking-wider mb-1">Notes / Expiration Policy (Optional)</label>
+          <textarea id="notesInput" rows="2" placeholder="e.g., Rotates every 90 days. Rate limit: 2,000 RPM."
+                    class="w-full bg-vault-950 border border-vault-border rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"></textarea>
+        </div>
+
+        <div class="flex items-center justify-end space-x-3 pt-4 border-t border-vault-border">
+          <button type="button" id="cancelModalBtn" class="px-4 py-2 rounded-xl text-slate-400 hover:text-white border border-vault-border hover:bg-vault-850 transition">
+            Cancel
+          </button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium shadow-glow transition flex items-center space-x-2">
+            <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+            <span id="saveKeyBtnText">Encrypt & Save Key</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- CONFIRMATION / MASTER PROMPT MODAL -->
+  <div id="confirmDialog" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm hidden">
+    <div class="glass-panel w-full max-w-sm rounded-2xl border border-vault-border p-6 shadow-2xl text-center">
+      <div id="confirmIconBox" class="inline-flex p-3 rounded-full bg-red-950/70 text-red-400 mb-3 border border-red-800/40">
+        <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+      </div>
+      <h3 id="confirmDialogTitle" class="text-base font-bold text-white">Confirm Action</h3>
+      <p id="confirmDialogMessage" class="text-xs text-slate-400 mt-2 mb-6 leading-relaxed">Are you sure you want to proceed?</p>
+      <div class="flex items-center justify-center space-x-3">
+        <button id="confirmCancelBtn" class="px-4 py-2 rounded-xl text-xs font-mono text-slate-400 hover:text-white border border-vault-border">
+          Cancel
+        </button>
+        <button id="confirmApproveBtn" class="px-5 py-2 rounded-xl text-xs font-mono font-medium text-white bg-rose-600 hover:bg-rose-500 shadow-glow-danger">
+          Proceed
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="border-t border-vault-border/50 py-4 text-center text-xs text-slate-500 font-mono">
+    <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div class="flex items-center space-x-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-cyan-400"></span>
+        <span>Local Cryptographic Isolation: Active</span>
+      </div>
+      <span>All secrets stay strictly inside your browser's Indexed/Local Cryptography Enclave</span>
+    </div>
+  </footer>
+
+  <!-- JAVASCRIPT APPLICATION CORE -->
+  <script>
+    /**
+     * CipherKey Vault Cryptographic Engine & State Management
+     * Web Crypto API (SubtleCrypto):
+     * - Key Derivation: PBKDF2 (100,000 iterations, SHA-256)
+     * - Encryption Algorithm: AES-GCM 256-bit
+     * - Data at Rest: Base64 JSON cipher payload containing Salt, IV, and Ciphertext
+     */
+
+    const STORAGE_KEY = 'cipherkey_vault_store_v1';
+    const AUTO_LOCK_SECONDS = 600; // 10 minutes inactivity timer
+
+    // In-memory security state
+    let vaultState = {
+      isUnlocked: false,
+      cryptoKey: null, // Derived CryptoKey instance (never persisted!)
+      salt: null,      // Uint8Array
+      decryptedKeys: [], // In-memory credentials array
+      inactivityCountdown: AUTO_LOCK_SECONDS,
+      inactivityInterval: null,
+      viewMode: 'grid', // 'grid' or 'table'
+      visibleKeyIds: new Set(), // Set of key IDs with unmasked view toggled
+      autoClearClipboardTimeout: null
+    };
+
+    // DOM Element References
+    const authScreen = document.getElementById('authScreen');
+    const authForm = document.getElementById('authForm');
+    const authTitle = document.getElementById('authTitle');
+    const authSubtitle = document.getElementById('authSubtitle');
+    const authSubmitBtn = document.getElementById('authSubmitBtn');
+    const authBtnText = document.getElementById('authBtnText');
+    const masterPasswordInput = document.getElementById('masterPassword');
+    const confirmPassGroup = document.getElementById('confirmPassGroup');
+    const confirmMasterPasswordInput = document.getElementById('confirmMasterPassword');
+    const pwdStrengthWrapper = document.getElementById('pwdStrengthWrapper');
+    const pwdStrengthBar = document.getElementById('pwdStrengthBar');
+    const pwdStrengthLabel = document.getElementById('pwdStrengthLabel');
+    const toggleMasterPassVisibility = document.getElementById('toggleMasterPassVisibility');
+
+    const vaultDashboard = document.getElementById('vaultDashboard');
+    const lockCountdownBadge = document.getElementById('lockCountdownBadge');
+    const autoLockTimer = document.getElementById('autoLockTimer');
+    const lockVaultBtn = document.getElementById('lockVaultBtn');
+    const headerSettingsBtn = document.getElementById('headerSettingsBtn');
+    const headerSettingsMenu = document.getElementById('headerSettingsMenu');
+    const exportBackupBtn = document.getElementById('exportBackupBtn');
+    const importBackupBtn = document.getElementById('importBackupBtn');
+    const backupFileInput = document.getElementById('backupFileInput');
+    const wipeVaultBtn = document.getElementById('wipeVaultBtn');
+
+    const statTotalKeys = document.getElementById('statTotalKeys');
+    const statProdKeys = document.getElementById('statProdKeys');
+    const statDevKeys = document.getElementById('statDevKeys');
+    const statTagCount = document.getElementById('statTagCount');
+
+    const searchInput = document.getElementById('searchInput');
+    const envFilter = document.getElementById('envFilter');
+    const viewGridBtn = document.getElementById('viewGridBtn');
+    const viewTableBtn = document.getElementById('viewTableBtn');
+    const keysGridContainer = document.getElementById('keysGridContainer');
+    const keysTableContainer = document.getElementById('keysTableContainer');
+    const keysTableBody = document.getElementById('keysTableBody');
+    const emptyState = document.getElementById('emptyState');
+    const openNewKeyModalBtn = document.getElementById('openNewKeyModalBtn');
+    const emptyStateAddBtn = document.getElementById('emptyStateAddBtn');
+
+    // Modal elements
+    const keyModal = document.getElementById('keyModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const keyForm = document.getElementById('keyForm');
+    const keyId = document.getElementById('keyId');
+    const serviceInput = document.getElementById('serviceInput');
+    const aliasInput = document.getElementById('aliasInput');
+    const secretValueInput = document.getElementById('secretValueInput');
+    const environmentInput = document.getElementById('environmentInput');
+    const tagsInput = document.getElementById('tagsInput');
+    const notesInput = document.getElementById('notesInput');
+    const closeModalBtn = document.getElementById('closeModalBtn');
+    const cancelModalBtn = document.getElementById('cancelModalBtn');
+    const toggleModalSecretEye = document.getElementById('toggleModalSecretEye');
+    const generateRandomKeyBtn = document.getElementById('generateRandomKeyBtn');
+
+    // Confirmation dialog
+    const confirmDialog = document.getElementById('confirmDialog');
+    const confirmDialogTitle = document.getElementById('confirmDialogTitle');
+    const confirmDialogMessage = document.getElementById('confirmDialogMessage');
+    const confirmCancelBtn = document.getElementById('confirmCancelBtn');
+    const confirmApproveBtn = document.getElementById('confirmApproveBtn');
+    let pendingConfirmAction = null;
+
+    /* ==========================================================================
+       CRYPTOGRAPHIC UTILITIES (Web Crypto API)
+       ========================================================================== */
+
+    // Convert string to UTF-8 buffer
+    function strToBuf(str) {
+      return new TextEncoder().encode(str);
+    }
+
+    // Convert buffer to string
+    function bufToStr(buf) {
+      return new TextDecoder().decode(buf);
+    }
+
+    // Convert Uint8Array to Base64
+    function bufToBase64(buf) {
+      let binary = '';
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return window.btoa(binary);
+    }
+
+    // Convert Base64 to Uint8Array
+    function base64ToBuf(base64) {
+      const binaryString = window.atob(base64);
+      const len = binaryString.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    /**
+     * Derive a 256-bit AES-GCM CryptoKey from the master password and a salt.
+     */
+    async function deriveKey(password, salt) {
+      const keyMaterial = await window.crypto.subtle.importKey(
+        'raw',
+        strToBuf(password),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveKey']
+      );
+
+      return window.crypto.subtle.deriveKey(
+        {
+          name: 'PBKDF2',
+          salt: salt,
+          iterations: 100000,
+          hash: 'SHA-256'
+        },
+        keyMaterial,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    /**
+     * Encrypt an arbitrary JS object using AES-GCM
+     */
+    async function encryptData(cryptoKey, dataObj) {
+      const iv = window.crypto.getRandomValues(new Uint8Array(12));
+      const encodedData = strToBuf(JSON.stringify(dataObj));
+
+      const ciphertext = await window.crypto.subtle.encrypt(
+        {
+          name: 'AES-GCM',
+          iv: iv
+        },
+        cryptoKey,
+        encodedData
+      );
+
+      return {
+        iv: bufToBase64(iv),
+        ciphertext: bufToBase64(ciphertext)
+      };
+    }
+
+    /**
+     * Decrypt AES-GCM payload using CryptoKey
+     */
+    async function decryptData(cryptoKey, ivBase64, ciphertextBase64) {
+      const iv = base64ToBuf(ivBase64);
+      const ciphertext = base64ToBuf(ciphertextBase64);
+
+      const decrypted = await window.crypto.subtle.decrypt(
+        {
+          name: 'AES-GCM',
+          iv: iv
+        },
+        cryptoKey,
+        ciphertext
+      );
+
+      return JSON.parse(bufToStr(decrypted));
+    }
+
+    /* ==========================================================================
+       STORAGE & VAULT LIFECYCLE
+       ========================================================================== */
+
+    function hasExistingVault() {
+      return localStorage.getItem(STORAGE_KEY) !== null;
+    }
+
+    function getStoredVaultPayload() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      try {
+        return JSON.parse(raw);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    /**
+     * Persist memory credentials to encrypted local storage
+     */
+    async function saveVaultToDisk() {
+      if (!vaultState.cryptoKey || !vaultState.salt) return;
+      try {
+        const encrypted = await encryptData(vaultState.cryptoKey, vaultState.decryptedKeys);
+        const payload = {
+          version: 1,
+          createdAt: Date.now(),
+          salt: bufToBase64(vaultState.salt),
+          iv: encrypted.iv,
+          data: encrypted.ciphertext
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        updateStats();
+      } catch (err) {
+        console.error('Failed to encrypt and persist vault:', err);
+        showToast('Cryptographic persistence error', 'error');
+      }
+    }
+
+    /**
+     * Lock the vault and wipe memory immediately
+     */
+    function lockVault() {
+      vaultState.isUnlocked = false;
+      vaultState.cryptoKey = null;
+      vaultState.decryptedKeys = [];
+      vaultState.visibleKeyIds.clear();
+      clearInterval(vaultState.inactivityInterval);
+
+      // UI switches
+      vaultDashboard.classList.add('hidden');
+      lockCountdownBadge.classList.add('hidden');
+      lockCountdownBadge.classList.remove('flex');
+      lockVaultBtn.classList.add('hidden');
+      lockVaultBtn.classList.remove('flex');
+      authScreen.classList.remove('hidden');
+
+      masterPasswordInput.value = '';
+      confirmMasterPasswordInput.value = '';
+      checkExistingSetup();
+
+      showToast('Vault locked. In-memory keys purged.', 'info');
+    }
+
+    /**
+     * Reset inactivity timer on user events
+     */
+    function resetInactivityTimer() {
+      if (!vaultState.isUnlocked) return;
+      vaultState.inactivityCountdown = AUTO_LOCK_SECONDS;
+      updateInactivityDisplay();
+    }
+
+    function startInactivityCountdown() {
+      clearInterval(vaultState.inactivityInterval);
+      vaultState.inactivityCountdown = AUTO_LOCK_SECONDS;
+      updateInactivityDisplay();
+
+      vaultState.inactivityInterval = setInterval(() => {
+        vaultState.inactivityCountdown--;
+        updateInactivityDisplay();
+
+        if (vaultState.inactivityCountdown <= 0) {
+          lockVault();
+          showToast('Vault locked automatically due to inactivity', 'warning');
+        }
+      }, 1000);
+    }
+
+    function updateInactivityDisplay() {
+      const mins = Math.floor(vaultState.inactivityCountdown / 60);
+      const secs = vaultState.inactivityCountdown % 60;
+      autoLockTimer.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    /* ==========================================================================
+       UI INTERACTION & RENDERING
+       ========================================================================== */
+
+    function checkExistingSetup() {
+      const exists = hasExistingVault();
+      if (!exists) {
+        authTitle.textContent = "Initialize Master Vault";
+        authSubtitle.textContent = "Choose a resilient master password to derive your local AES-256 encryption key.";
+        confirmPassGroup.classList.remove('hidden');
+        pwdStrengthWrapper.classList.remove('hidden');
+        authBtnText.textContent = "Create Secure Enclave";
+      } else {
+        authTitle.textContent = "Access Protected Vault";
+        authSubtitle.textContent = "Enter your master password to unlock and decrypt your API credentials.";
+        confirmPassGroup.classList.add('hidden');
+        pwdStrengthWrapper.classList.add('hidden');
+        authBtnText.textContent = "Unlock Vault";
+      }
+      lucide.createIcons();
+    }
+
+    // Password strength score estimator
+    function updatePasswordStrength(val) {
+      let score = 0;
+      if (!val) {
+        pwdStrengthBar.style.width = '0%';
+        pwdStrengthLabel.textContent = 'None';
+        return;
+      }
+      if (val.length >= 8) score += 25;
+      if (val.length >= 14) score += 25;
+      if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score += 20;
+      if (/\d/.test(val)) score += 15;
+      if (/[^A-Za-z0-9]/.test(val)) score += 15;
+
+      pwdStrengthBar.style.width = `${Math.min(score, 100)}%`;
+      if (score < 40) {
+        pwdStrengthBar.className = 'h-full bg-rose-500 transition-all duration-300';
+        pwdStrengthLabel.textContent = 'Weak';
+        pwdStrengthLabel.className = 'text-rose-400 font-semibold';
+      } else if (score < 75) {
+        pwdStrengthBar.className = 'h-full bg-amber-500 transition-all duration-300';
+        pwdStrengthLabel.textContent = 'Medium';
+        pwdStrengthLabel.className = 'text-amber-400 font-semibold';
+      } else {
+        pwdStrengthBar.className = 'h-full bg-emerald-500 transition-all duration-300';
+        pwdStrengthLabel.textContent = 'Strong (High Entropy)';
+        pwdStrengthLabel.className = 'text-emerald-400 font-semibold';
+      }
+    }
+
+    function getEnvironmentBadgeClass(env) {
+      switch (env) {
+        case 'Production':
+          return 'bg-rose-950/70 text-rose-400 border-rose-800/60';
+        case 'Staging':
+          return 'bg-amber-950/70 text-amber-400 border-amber-800/60';
+        case 'Development':
+        default:
+          return 'bg-emerald-950/70 text-emerald-400 border-emerald-800/60';
+      }
+    }
+
+    function maskKeyString(str) {
+      if (!str) return '••••••••••••••••';
+      if (str.length <= 10) return '••••••••••';
+      const prefix = str.slice(0, 4);
+      const suffix = str.slice(-4);
+      return `${prefix}••••••••••••••••${suffix}`;
+    }
+
+    function renderKeys() {
+      const query = searchInput.value.toLowerCase().trim();
+      const env = envFilter.value;
+
+      const filtered = vaultState.decryptedKeys.filter(k => {
+        const matchesQuery = 
+          k.service.toLowerCase().includes(query) ||
+          k.alias.toLowerCase().includes(query) ||
+          (k.tags && k.tags.some(t => t.toLowerCase().includes(query))) ||
+          (k.notes && k.notes.toLowerCase().includes(query));
+        
+        const matchesEnv = env === 'all' || k.environment === env;
+        return matchesQuery && matchesEnv;
+      });
+
+      if (filtered.length === 0) {
+        keysGridContainer.classList.add('hidden');
+        keysTableContainer.classList.add('hidden');
+        emptyState.classList.remove('hidden');
+      } else {
+        emptyState.classList.add('hidden');
+        if (vaultState.viewMode === 'grid') {
+          keysGridContainer.classList.remove('hidden');
+          keysTableContainer.classList.add('hidden');
+          renderGridView(filtered);
+        } else {
+          keysGridContainer.classList.add('hidden');
+          keysTableContainer.classList.remove('hidden');
+          renderTableView(filtered);
+        }
+      }
+      lucide.createIcons();
+    }
+
+    function renderGridView(keys) {
+      keysGridContainer.innerHTML = '';
+      keys.forEach(k => {
+        const isVisible = vaultState.visibleKeyIds.has(k.id);
+        const displayValue = isVisible ? k.secret : maskKeyString(k.secret);
+
+        const card = document.createElement('div');
+        card.className = "glass-panel p-5 rounded-2xl border border-vault-border hover:border-slate-600 transition flex flex-col justify-between group relative overflow-hidden";
+        
+        // Tags elements
+        const tagsHtml = (k.tags && k.tags.length > 0)
+          ? k.tags.map(t => `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-vault-900 border border-vault-border text-slate-300">#${escapeHtml(t)}</span>`).join(' ')
+          : '';
+
+        card.innerHTML = `
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div class="flex items-center space-x-2.5">
+                <div class="w-9 h-9 rounded-xl bg-vault-900 border border-vault-border flex items-center justify-center text-cyan-400 shrink-0 font-bold font-mono text-sm">
+                  ${escapeHtml(k.service.slice(0, 2).toUpperCase())}
+                </div>
+                <div>
+                  <h4 class="font-bold text-white text-sm tracking-tight leading-snug">${escapeHtml(k.service)}</h4>
+                  <p class="text-xs text-slate-400 font-mono">${escapeHtml(k.alias)}</p>
+                </div>
+              </div>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded border ${getEnvironmentBadgeClass(k.environment)}">
+                ${escapeHtml(k.environment)}
+              </span>
+            </div>
+
+            <!-- Secret Key Display & Action Strip -->
+            <div class="my-3 bg-vault-950/90 rounded-xl p-2.5 border border-vault-border/80 flex items-center justify-between">
+              <div class="overflow-x-auto no-scrollbar font-mono text-xs text-slate-200 select-all pr-2">
+                <span class="${isVisible ? 'text-cyan-300 font-medium' : 'text-slate-400 tracking-wider'}">${escapeHtml(displayValue)}</span>
+              </div>
+              <div class="flex items-center space-x-1 shrink-0">
+                <button onclick="toggleVisibility('${k.id}')" title="${isVisible ? 'Hide key' : 'Show key'}" class="p-1.5 rounded-lg text-slate-400 hover:text-cyan-400 hover:bg-vault-900 transition">
+                  <i data-lucide="${isVisible ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+                </button>
+                <button onclick="copyToClipboard('${escapeAttr(k.secret)}')" title="Copy key to clipboard" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-vault-900 transition">
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            ${k.notes ? `<p class="text-[11px] text-slate-400 mb-3 italic line-clamp-2">${escapeHtml(k.notes)}</p>` : ''}
+          </div>
+
+          <div class="pt-3 border-t border-vault-border/60 flex items-center justify-between mt-2">
+            <div class="flex flex-wrap gap-1 max-w-[70%]">
+              ${tagsHtml}
+            </div>
+            <div class="flex items-center space-x-1">
+              <button onclick="openEditModal('${k.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-vault-900 transition" title="Edit">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+              <button onclick="promptDeleteKey('${k.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-vault-900 transition" title="Delete">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        `;
+        keysGridContainer.appendChild(card);
+      });
+    }
+
+    function renderTableView(keys) {
+      keysTableBody.innerHTML = '';
+      keys.forEach(k => {
+        const isVisible = vaultState.visibleKeyIds.has(k.id);
+        const displayValue = isVisible ? k.secret : maskKeyString(k.secret);
+
+        const row = document.createElement('tr');
+        row.className = "hover:bg-vault-900/60 transition";
+        row.innerHTML = `
+          <td class="py-3 px-4 font-semibold text-white">${escapeHtml(k.service)}</td>
+          <td class="py-3 px-4 text-slate-300">${escapeHtml(k.alias)}</td>
+          <td class="py-3 px-4">
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded border ${getEnvironmentBadgeClass(k.environment)}">
+              ${escapeHtml(k.environment)}
+            </span>
+          </td>
+          <td class="py-3 px-4">
+            <div class="flex items-center space-x-2">
+              <span class="${isVisible ? 'text-cyan-300' : 'text-slate-400'}">${escapeHtml(displayValue)}</span>
+              <button onclick="toggleVisibility('${k.id}')" class="text-slate-500 hover:text-cyan-400">
+                <i data-lucide="${isVisible ? 'eye-off' : 'eye'}" class="w-3.5 h-3.5"></i>
+              </button>
+              <button onclick="copyToClipboard('${escapeAttr(k.secret)}')" class="text-slate-500 hover:text-emerald-400">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </td>
+          <td class="py-3 px-4 text-slate-400 text-[11px]">${k.tags ? k.tags.map(t => '#' + escapeHtml(t)).join(' ') : '-'}</td>
+          <td class="py-3 px-4 text-right">
+            <div class="flex items-center justify-end space-x-1">
+              <button onclick="openEditModal('${k.id}')" class="p-1 rounded text-slate-400 hover:text-white">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+              <button onclick="promptDeleteKey('${k.id}')" class="p-1 rounded text-slate-400 hover:text-rose-400">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        keysTableBody.appendChild(row);
+      });
+    }
+
+    function updateStats() {
+      const all = vaultState.decryptedKeys;
+      statTotalKeys.textContent = all.length;
+      statProdKeys.textContent = all.filter(k => k.environment === 'Production').length;
+      statDevKeys.textContent = all.filter(k => k.environment === 'Development').length;
+
+      const tagSet = new Set();
+      all.forEach(k => {
+        if (k.tags && Array.isArray(k.tags)) {
+          k.tags.forEach(t => tagSet.add(t));
+        }
+      });
+      statTagCount.textContent = tagSet.size;
+    }
+
+    window.toggleVisibility = function(id) {
+      if (vaultState.visibleKeyIds.has(id)) {
+        vaultState.visibleKeyIds.delete(id);
+      } else {
+        vaultState.visibleKeyIds.add(id);
+      }
+      renderKeys();
+    };
+
+    /**
+     * Copy value with immediate fallback to execCommand for restricted iFrame contexts
+     */
+    window.copyToClipboard = function(text) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+
+        showToast('Secret copied to clipboard!', 'success');
+
+        // Security feature: clipboard auto-clear reminder after 30s
+        if (vaultState.autoClearClipboardTimeout) {
+          clearTimeout(vaultState.autoClearClipboardTimeout);
+        }
+        vaultState.autoClearClipboardTimeout = setTimeout(() => {
+          showToast('Security recommendation: clear clipboard buffer.', 'info');
+        }, 30000);
+
+      } catch (err) {
+        showToast('Unable to copy key to clipboard', 'error');
+      }
+    };
+
+    /* ==========================================================================
+       CREDENTIAL ACTIONS: ADD / EDIT / DELETE
+       ========================================================================== */
+
+    function openAddModal() {
+      modalTitle.textContent = "Add New API Secret";
+      document.getElementById('saveKeyBtnText').textContent = "Encrypt & Save Key";
+      keyId.value = '';
+      serviceInput.value = '';
+      aliasInput.value = '';
+      secretValueInput.value = '';
+      environmentInput.value = 'Development';
+      tagsInput.value = '';
+      notesInput.value = '';
+      secretValueInput.type = 'password';
+      keyModal.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    window.openEditModal = function(id) {
+      const item = vaultState.decryptedKeys.find(k => k.id === id);
+      if (!item) return;
+
+      modalTitle.textContent = "Edit API Secret";
+      document.getElementById('saveKeyBtnText').textContent = "Save Changes";
+      keyId.value = item.id;
+      serviceInput.value = item.service;
+      aliasInput.value = item.alias;
+      secretValueInput.value = item.secret;
+      environmentInput.value = item.environment || 'Development';
+      tagsInput.value = item.tags ? item.tags.join(', ') : '';
+      notesInput.value = item.notes || '';
+      secretValueInput.type = 'password';
+
+      keyModal.classList.remove('hidden');
+      lucide.createIcons();
+    };
+
+    function closeModal() {
+      keyModal.classList.add('hidden');
+      keyForm.reset();
+    }
+
+    keyForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = keyId.value || 'sec_' + Math.random().toString(36).substr(2, 9) + Date.now().toString(36);
+      const parsedTags = tagsInput.value
+        .split(',')
+        .map(t => t.trim().toLowerCase())
+        .filter(t => t.length > 0);
+
+      const newRecord = {
+        id: id,
+        service: serviceInput.value.trim(),
+        alias: aliasInput.value.trim(),
+        secret: secretValueInput.value.trim(),
+        environment: environmentInput.value,
+        tags: parsedTags,
+        notes: notesInput.value.trim(),
+        updatedAt: Date.now()
+      };
+
+      const existingIndex = vaultState.decryptedKeys.findIndex(k => k.id === id);
+      if (existingIndex >= 0) {
+        vaultState.decryptedKeys[existingIndex] = newRecord;
+        showToast('Secret credential updated', 'success');
+      } else {
+        vaultState.decryptedKeys.unshift(newRecord);
+        showToast('Secret key encrypted into enclave', 'success');
+      }
+
+      await saveVaultToDisk();
+      closeModal();
+      renderKeys();
+    });
+
+    window.promptDeleteKey = function(id) {
+      const item = vaultState.decryptedKeys.find(k => k.id === id);
+      if (!item) return;
+
+      confirmDialogTitle.textContent = "Delete API Secret";
+      confirmDialogMessage.textContent = `Are you sure you want to permanently erase the secret for "${item.service} (${item.alias})"? This cannot be undone.`;
+      
+      pendingConfirmAction = async () => {
+        vaultState.decryptedKeys = vaultState.decryptedKeys.filter(k => k.id !== id);
+        vaultState.visibleKeyIds.delete(id);
+        await saveVaultToDisk();
+        renderKeys();
+        showToast('Credential purged from enclave', 'info');
+      };
+
+      confirmDialog.classList.remove('hidden');
+    };
+
+    /* ==========================================================================
+       IMPORT / EXPORT & BACKUP
+       ========================================================================== */
+
+    exportBackupBtn.addEventListener('click', () => {
+      headerSettingsMenu.classList.add('hidden');
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (!stored) {
+        showToast('Vault contains no records to export', 'warning');
+        return;
+      }
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const filename = `cipherkey-vault-backup-${timestamp}.json`;
+      const blob = new Blob([stored], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showToast('Encrypted backup generated and downloaded', 'success');
+    });
+
+    importBackupBtn.addEventListener('click', () => {
+      headerSettingsMenu.classList.add('hidden');
+      backupFileInput.click();
+    });
+
+    backupFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        try {
+          const parsed = JSON.parse(event.target.result);
+          if (!parsed.salt || !parsed.iv || !parsed.data) {
+            throw new Error('Invalid backup schema');
+          }
+
+          confirmDialogTitle.textContent = "Restore Encrypted Backup";
+          confirmDialogMessage.textContent = "Importing this backup will overwrite the current local vault store. The vault will be locked so you can provide the imported file's master password.";
+
+          pendingConfirmAction = () => {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+            lockVault();
+            showToast('Backup installed. Enter original master password.', 'success');
+          };
+
+          confirmDialog.classList.remove('hidden');
+        } catch (err) {
+          showToast('Corrupted or invalid vault JSON file', 'error');
+        }
+      };
+      reader.readAsText(file);
+      backupFileInput.value = ''; // reset
+    });
+
+    wipeVaultBtn.addEventListener('click', () => {
+      headerSettingsMenu.classList.add('hidden');
+      confirmDialogTitle.textContent = "Purge Local Enclave";
+      confirmDialogMessage.textContent = "DANGER: This action wipes all encrypted credentials stored in this browser. Ensure you have exported an encrypted backup file beforehand.";
+
+      pendingConfirmAction = () => {
+        localStorage.removeItem(STORAGE_KEY);
+        lockVault();
+        showToast('Vault wiped completely from local storage', 'info');
+      };
+
+      confirmDialog.classList.remove('hidden');
+    });
+
+    /* ==========================================================================
+       AUTHENTICATION & VAULT INITIALIZATION
+       ========================================================================== */
+
+    authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = masterPasswordInput.value;
+      if (!password) return;
+
+      const exists = hasExistingVault();
+
+      if (!exists) {
+        // Vault creation phase
+        const confirmPass = confirmMasterPasswordInput.value;
+        if (password !== confirmPass) {
+          showToast('Master passwords do not match!', 'error');
+          return;
+        }
+
+        if (password.length < 8) {
+          showToast('Master password must be at least 8 characters', 'warning');
+          return;
+        }
+
+        try {
+          // Generate cryptographically secure 16-byte salt
+          const salt = window.crypto.getRandomValues(new Uint8Array(16));
+          const key = await deriveKey(password, salt);
+
+          vaultState.cryptoKey = key;
+          vaultState.salt = salt;
+          vaultState.decryptedKeys = [];
+          vaultState.isUnlocked = true;
+
+          // Save empty initial payload
+          await saveVaultToDisk();
+          unlockVaultUI();
+          showToast('Secure Enclave initialized with PBKDF2/AES-GCM', 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('Initialization failed', 'error');
+        }
+
+      } else {
+        // Vault unlock phase
+        const payload = getStoredVaultPayload();
+        if (!payload || !payload.salt) {
+          showToast('Malformed vault payload in local storage', 'error');
+          return;
+        }
+
+        try {
+          const salt = base64ToBuf(payload.salt);
+          const key = await deriveKey(password, salt);
+          const decrypted = await decryptData(key, payload.iv, payload.data);
+
+          vaultState.cryptoKey = key;
+          vaultState.salt = salt;
+          vaultState.decryptedKeys = decrypted || [];
+          vaultState.isUnlocked = true;
+
+          unlockVaultUI();
+          showToast('Decryption successful. Enclave unlocked.', 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('Incorrect master passphrase or data corrupted', 'error');
+        }
+      }
+    });
+
+    function unlockVaultUI() {
+      authScreen.classList.add('hidden');
+      vaultDashboard.classList.remove('hidden');
+      lockCountdownBadge.classList.remove('hidden');
+      lockCountdownBadge.classList.add('flex');
+      lockVaultBtn.classList.remove('hidden');
+      lockVaultBtn.classList.add('flex');
+
+      updateStats();
+      renderKeys();
+      startInactivityCountdown();
+      lucide.createIcons();
+    }
+
+    /* ==========================================================================
+       HELPERS & EVENT LISTENERS
+       ========================================================================== */
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    function escapeAttr(str) {
+      if (!str) return '';
+      return str.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = 'glass-panel p-3 rounded-xl border flex items-center space-x-2 text-xs font-mono pointer-events-auto shadow-2xl transition-all duration-300 transform translate-x-4 opacity-0';
+
+      let icon = 'info';
+      let borderClass = 'border-slate-700 text-slate-200';
+
+      if (type === 'success') {
+        icon = 'check-circle';
+        borderClass = 'border-emerald-600/60 text-emerald-300';
+      } else if (type === 'error') {
+        icon = 'alert-octagon';
+        borderClass = 'border-rose-600/60 text-rose-300';
+      } else if (type === 'warning') {
+        icon = 'alert-triangle';
+        borderClass = 'border-amber-600/60 text-amber-300';
+      }
+
+      toast.classList.add(...borderClass.split(' '));
+      toast.innerHTML = `
+        <i data-lucide="${icon}" class="w-4 h-4 shrink-0"></i>
+        <span class="flex-1">${escapeHtml(message)}</span>
+      `;
+
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      // Animate in
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-x-4', 'opacity-0');
+      });
+
+      // Auto dismiss
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-x-4');
+        setTimeout(() => {
+          if (toast.parentElement) toast.parentElement.removeChild(toast);
+        }, 300);
+      }, 3500);
+    }
+
+    // Modal and dialog events
+    openNewKeyModalBtn.addEventListener('click', openAddModal);
+    emptyStateAddBtn.addEventListener('click', openAddModal);
+    closeModalBtn.addEventListener('click', closeModal);
+    cancelModalBtn.addEventListener('click', closeModal);
+
+    toggleModalSecretEye.addEventListener('click', () => {
+      secretValueInput.type = secretValueInput.type === 'password' ? 'text' : 'password';
+    });
+
+    generateRandomKeyBtn.addEventListener('click', () => {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_';
+      let rand = 'sk_live_';
+      const arr = new Uint8Array(32);
+      window.crypto.getRandomValues(arr);
+      for (let i = 0; i < arr.length; i++) {
+        rand += chars[arr[i] % chars.length];
+      }
+      secretValueInput.value = rand;
+      secretValueInput.type = 'text';
+    });
+
+    // Confirmation buttons
+    confirmCancelBtn.addEventListener('click', () => {
+      confirmDialog.classList.add('hidden');
+      pendingConfirmAction = null;
+    });
+
+    confirmApproveBtn.addEventListener('click', async () => {
+      confirmDialog.classList.add('hidden');
+      if (pendingConfirmAction) {
+        await pendingConfirmAction();
+        pendingConfirmAction = null;
+      }
+    });
+
+    // View toggles
+    viewGridBtn.addEventListener('click', () => {
+      vaultState.viewMode = 'grid';
+      viewGridBtn.className = "p-1.5 rounded text-cyan-400 bg-vault-850";
+      viewTableBtn.className = "p-1.5 rounded text-slate-400 hover:text-slate-200";
+      renderKeys();
+    });
+
+    viewTableBtn.addEventListener('click', () => {
+      vaultState.viewMode = 'table';
+      viewTableBtn.className = "p-1.5 rounded text-cyan-400 bg-vault-850";
+      viewGridBtn.className = "p-1.5 rounded text-slate-400 hover:text-slate-200";
+      renderKeys();
+    });
+
+    searchInput.addEventListener('input', renderKeys);
+    envFilter.addEventListener('change', renderKeys);
+
+    // Settings dropdown menu toggle
+    headerSettingsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      headerSettingsMenu.classList.toggle('hidden');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!headerSettingsMenu.contains(e.target) && e.target !== headerSettingsBtn) {
+        headerSettingsMenu.classList.add('hidden');
+      }
+    });
+
+    toggleMasterPassVisibility.addEventListener('click', () => {
+      masterPasswordInput.type = masterPasswordInput.type === 'password' ? 'text' : 'password';
+    });
+
+    masterPasswordInput.addEventListener('input', (e) => {
+      if (!hasExistingVault()) {
+        updatePasswordStrength(e.target.value);
+      }
+    });
+
+    lockVaultBtn.addEventListener('click', lockVault);
+
+    // Track user interaction for auto-lock refresh
+    ['mousemove', 'keydown', 'click', 'touchstart'].forEach(evt => {
+      window.addEventListener(evt, resetInactivityTimer, { passive: true });
+    });
+
+    // Initial load check
+    window.onload = function() {
+      checkExistingSetup();
+      lucide.createIcons();
+    };
+  </script>
+</body>
+</html>
